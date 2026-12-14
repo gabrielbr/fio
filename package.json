@@ -1,0 +1,31 @@
+{
+  "name": "fio",
+  "version": "0.1.0",
+  "description": "Turn a WhatsApp chat export (.zip) into a searchable timeline with local, on-request audio transcription and an evidence package export. Runs entirely in the browser.",
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "@huggingface/transformers": "^4.3.2",
+    "fflate": "^0.8.4",
+    "ogg-opus-decoder": "^1.7.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-virtuoso": "^4.18.26"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}
