@@ -2,6 +2,12 @@ AddType application/wasm .wasm
 AddType text/javascript .js .mjs
 # Web app manifest type, for install and the Android share sheet
 AddType application/manifest+json .webmanifest
+# A share that arrives before the service worker runs would 404: send it to the app instead
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{REQUEST_METHOD} POST
+  RewriteRule ^share-target$ /? [R=303,L]
+</IfModule>
 <IfModule mod_headers.c>
   # Only hashed build assets (name-AbCd1234.ext) are immutable; sw.js and other fixed names are not
   <FilesMatch "-[A-Za-z0-9_-]{8}\.(js|css|wasm|woff2?)$">
