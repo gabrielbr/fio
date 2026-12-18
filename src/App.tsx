@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { fold, type Message } from './parser';
 import { loadExport, mediaUrl, releaseMedia, type LoadedChat } from './zip';
@@ -67,6 +67,8 @@ function Wordmark() {
 function Landing({ t, lang, setLang, onFile, loading, error }: { t: Dict; lang: Lang; setLang: (l: Lang) => void; onFile: (f: File) => void; loading: boolean; error: string }) {
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  // Phones and tablets can't drag files: ask them to choose one instead.
+  const touch = useMemo(() => typeof matchMedia === 'function' && matchMedia('(hover: none)').matches, []);
   return (
     <main className="landing">
       <header className="landing-top"><Wordmark /><LangSwitch lang={lang} setLang={setLang} /></header>
@@ -79,20 +81,24 @@ function Landing({ t, lang, setLang, onFile, loading, error }: { t: Dict; lang: 
         onDrop={e => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) onFile(f); }}
       >
         {loading ? <p className="drop-main">{t.reading}</p> : <>
-          <p className="drop-main">{t.drop}</p>
-          <p>{t.dropOr} <button className="btn primary" onClick={() => input.current?.click()}>{t.choose}</button></p>
-          <p className="muted">{t.dropHint}</p>
-          <p className="muted">{t.dropAudio}</p>
+          <p className="drop-main">{touch ? t.dropTouch : t.drop}</p>
+          {!touch && <p className="drop-or">{t.dropOr}</p>}
+          <button className="btn primary big" onClick={() => input.current?.click()}>{t.choose}</button>
+          <p className="muted small drop-hint">{t.dropAccepts}</p>
         </>}
         <input ref={input} type="file" accept={'.zip,.txt,' + AUDIO_ACCEPT} hidden onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <section className="how">
-        <h2>{t.howTitle}</h2>
-        <ol><li>{t.howAndroid}</li><li>{t.howIos}</li><li>{t.howSave}</li></ol>
-        <h2>{t.howAudioTitle}</h2>
-        <ol><li>{t.howAudioAndroid}</li><li>{t.howAudioOther}</li></ol>
-      </section>
+      <div className="how">
+        <section>
+          <h2>{t.howTitle}</h2>
+          <ol><li>{t.howAndroid}</li><li>{t.howIos}</li><li>{t.howSave}</li></ol>
+        </section>
+        <section>
+          <h2>{t.howAudioTitle}</h2>
+          <ol><li>{t.howAudioAndroid}</li><li>{t.howAudioOther}</li></ol>
+        </section>
+      </div>
       <footer className="foot"><span>{t.footer}</span>{REPO && <> <a href={REPO} rel="noopener">GitHub</a></>}</footer>
     </main>
   );
@@ -184,6 +190,14 @@ function Workspace({ chat, t, lang, setLang, onClose }: { chat: LoadedChat; t: D
   const counts = useMemo(() => { const c = new Map<string, number>(); msgs.forEach(m => m.sender && c.set(m.sender, (c.get(m.sender) || 0) + 1)); return c; }, [msgs]);
   const anyFilter = people.size || type !== 'all' || from || to;
   const rangeSet = range.a != null || range.b != null;
+  const activeFilters = people.size + (type !== 'all' ? 1 : 0) + (from ? 1 : 0) + (to ? 1 : 0);
+  // The filter panel covers the screen on phones: Escape closes it.
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setFiltersOpen(false); };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [filtersOpen]);
 
   const firstDate = msgs[0]?.date, lastDate = msgs[msgs.length - 1]?.date;
 
@@ -193,12 +207,16 @@ function Workspace({ chat, t, lang, setLang, onClose }: { chat: LoadedChat; t: D
         <button className="link" onClick={onClose} title={t.openOther}><Wordmark /></button>
         <div className="chatname"><b>{chat.name}</b><span>{t.messages(msgs.length)}</span></div>
         <span className="desktop-only"><LangSwitch lang={lang} setLang={setLang} /></span>
-        <button className="btn primary" onClick={() => setExporting(true)}>{t.export}</button>
+        <button className="btn primary" onClick={() => setExporting(true)}><span className="desktop-only">{t.export}</span><span className="mobile-only">{t.exportShort}</span></button>
       </header>
 
       <div className="body">
         <aside className={'side' + (filtersOpen ? ' open' : '')}>
-          <section className="mobile-only"><LangSwitch lang={lang} setLang={setLang} /></section>
+          <div className="side-head mobile-only">
+            <h2>{t.filtersTitle}</h2>
+            <LangSwitch lang={lang} setLang={setLang} />
+            <button className="btn" onClick={() => setFiltersOpen(false)}>{t.close}</button>
+          </div>
           <section>
             <h3>{t.people}</h3>
             <ul className="people">
@@ -217,6 +235,7 @@ function Workspace({ chat, t, lang, setLang, onClose }: { chat: LoadedChat; t: D
             <div className="seg">
               {(['all', 'text', 'audio', 'media', 'deleted'] as TypeFilter[]).map(k => <button key={k} aria-pressed={type === k} onClick={() => setType(k)}>{t.type[k]}</button>)}
             </div>
+            <label className="toggle side-toggle"><input type="checkbox" checked={collapse} onChange={e => setCollapse(e.target.checked)} />{t.collapse}</label>
           </section>
           <section className="dates">
             <label>{t.from}<input type="date" value={from} min={firstDate} max={lastDate} onChange={e => setFrom(e.target.value)} /></label>
@@ -224,18 +243,24 @@ function Workspace({ chat, t, lang, setLang, onClose }: { chat: LoadedChat; t: D
           </section>
           {anyFilter ? <button className="btn ghost" onClick={() => { setPeople(new Set()); setType('all'); setFrom(''); setTo(''); }}>{t.clearFilters}</button> : null}
           <ModelSettings t={t} model={model} setModel={setModel} audioLang={audioLang} setAudioLang={setAudioLang} status={status} />
+          <div className="side-foot mobile-only">
+            <button className="btn primary wide" onClick={() => setFiltersOpen(false)}>{t.showResults(filtered.length)}</button>
+          </div>
         </aside>
 
         <main className="main">
           <div className="searchbar">
-            <button className="btn ghost filters-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(o => !o)}>☰</button>
+            <button className={'btn filters-toggle' + (activeFilters ? ' on' : '')} aria-expanded={filtersOpen} onClick={() => setFiltersOpen(o => !o)}>
+              {t.filters}{activeFilters ? <span className="badge">{activeFilters}</span> : null}
+            </button>
             <input type="search" value={q} placeholder={t.search} onChange={e => setQ(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey ? -1 : 1); } }} aria-label={t.search} />
-            {term && <span className="hitcount" aria-live="polite">{t.hits(hits.length ? hitIdx + 1 : 0, hits.length)}</span>}
-            <button className="btn ghost" onClick={() => go(-1)} disabled={!hits.length} aria-label="↑">↑</button>
-            <button className="btn ghost" onClick={() => go(1)} disabled={!hits.length} aria-label="↓">↓</button>
-            <label className="toggle"><input type="checkbox" checked={onlyHits} onChange={e => setOnlyHits(e.target.checked)} />{t.onlyHits}</label>
-            <label className="toggle"><input type="checkbox" checked={collapse} onChange={e => setCollapse(e.target.checked)} />{t.collapse}</label>
+            {term && <div className="searchnav">
+              <span className="hitcount" aria-live="polite">{t.hits(hits.length ? hitIdx + 1 : 0, hits.length)}</span>
+              <button className="btn ghost" onClick={() => go(-1)} disabled={!hits.length} aria-label={t.prevHit}>↑</button>
+              <button className="btn ghost" onClick={() => go(1)} disabled={!hits.length} aria-label={t.nextHit}>↓</button>
+              <label className="toggle"><input type="checkbox" checked={onlyHits} onChange={e => setOnlyHits(e.target.checked)} />{t.onlyHits}</label>
+            </div>}
           </div>
 
           <div className={'rangebar' + (rangeSet ? ' set' : '')}>
@@ -245,7 +270,7 @@ function Workspace({ chat, t, lang, setLang, onClose }: { chat: LoadedChat; t: D
               <span className="muted">{t.rangeInfo(rangeMsgs.length, rangeAudios.length)}</span>
               {pendingAudios.length > 0 && <button className="btn" onClick={() => pendingAudios.forEach(transcribe)}>{t.transcribeAll(pendingAudios.length)}</button>}
               <button className="btn ghost" onClick={() => setRange({ a: null, b: null })}>{t.clearRange}</button>
-            </> : <span className="muted">{t.rangeNone}</span>}
+            </> : <span className="muted"><span className="desktop-only">{t.rangeNone}</span><span className="mobile-only">{t.rangeNoneShort}</span></span>}
           </div>
 
           <Virtuoso
@@ -320,7 +345,7 @@ function Row({ it, chat, t, term, current, highlight, inRange, isStart, isEnd, o
   );
 }
 
-function AudioBody({ src, bytes, t, tr, term, onTranscribe, onUpdate, big }: { src: string; bytes: Uint8Array; t: Dict; tr?: Transcript; term: string; onTranscribe: () => void; onUpdate: (p: Partial<Transcript>) => void; big?: boolean }) {
+function AudioBody({ src, bytes, t, tr, term, onTranscribe, onUpdate, big, settings }: { src: string; bytes: Uint8Array; t: Dict; tr?: Transcript; term: string; onTranscribe: () => void; onUpdate: (p: Partial<Transcript>) => void; big?: boolean; settings?: React.ReactNode }) {
   const [s, setS] = useState(src);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -330,15 +355,18 @@ function AudioBody({ src, bytes, t, tr, term, onTranscribe, onUpdate, big }: { s
   return (
     <div className="audio">
       <audio controls preload="metadata" src={s} onError={s === src ? fallback : undefined} />
-      {!tr && <button className={big ? 'btn primary' : 'btn small'} onClick={onTranscribe}>{t.transcribe}</button>}
+      {!tr && settings}
+      {!tr && <button className={big ? 'btn primary big wide' : 'btn small'} onClick={onTranscribe}>{t.transcribe}</button>}
       {busy && <p className="muted small working">{tr!.status === 'queued' ? t.queued : tr!.status === 'decoding' ? t.decoding : t.transcribing}</p>}
       {tr?.status === 'error' && <p className="error small">{t.errGeneric} <button className="btn small" onClick={onTranscribe}>{t.retry}</button></p>}
       {tr?.status === 'done' && !editing && <div className="transcript">
         <p>“<Hl text={tr.text || ''} term={term} />”</p>
-        <p className="small muted">{tr.reviewed ? '✓ ' + t.reviewed : t.auto}
-          {' '}<CopyButton text={tr.text || ''} t={t} big={big} />
-          {' '}<button className="link" onClick={() => { setDraft(tr.text || ''); setEditing(true); }}>{t.edit}</button>
-          {!tr.reviewed && <> {' '}<button className="link" onClick={() => onUpdate({ reviewed: true })}>{t.confirm}</button></>}</p>
+        <div className="tr-actions">
+          <CopyButton text={tr.text || ''} t={t} big={big} />
+          <button className="link" onClick={() => { setDraft(tr.text || ''); setEditing(true); }}>{t.edit}</button>
+          {!tr.reviewed && <button className="link" onClick={() => onUpdate({ reviewed: true })}>{t.confirm}</button>}
+          <span className="small muted tr-status">{tr.reviewed ? '✓ ' + t.reviewed : t.auto}</span>
+        </div>
       </div>}
       {editing && <div className="transcript edit">
         <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={3} autoFocus />
@@ -424,16 +452,16 @@ function SingleAudio({ file, t, lang, setLang, onClose }: { file: File; t: Dict;
         <p className="fname"><b>{file.name}</b> <span className="muted small">{size}</span></p>
         {bytes
           ? <AudioBody src={url} bytes={bytes} t={t} tr={tr} term="" big
+              settings={<ModelSettings t={t} model={model} setModel={setModel} audioLang={audioLang} setAudioLang={setAudioLang} status={status} />}
               onTranscribe={() => transcriber.transcribe(0, bytes, model, audioLang || null)}
               onUpdate={p => setTr(prev => ({ ...prev!, ...p }))} />
           : <p className="muted">{t.reading}</p>}
-        {!tr && <ModelSettings t={t} model={model} setModel={setModel} audioLang={audioLang} setAudioLang={setAudioLang} status={status} />}
         {tr && tr.status !== 'done' && <p className="muted small" aria-live="polite">
           {status.downloading && status.downloading.total ? t.downloading(Math.round((100 * status.downloading.loaded) / status.downloading.total)) : ''}
         </p>}
       </div>
       {tr?.status === 'done' && <p className="muted small">{t.singleCheck}</p>}
-      <p><button className="btn" onClick={onClose}>{t.singleAnother}</button></p>
+      <p><button className="btn ghost back" onClick={onClose}>← {t.singleAnother}</button></p>
     </main>
   );
 }
