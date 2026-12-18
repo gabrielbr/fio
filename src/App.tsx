@@ -7,6 +7,7 @@ import { Transcriber, MODELS, type Transcript } from './transcriber';
 import { buildPackage } from './exportPackage';
 import { decodeTo16k, wavBlob } from './audio';
 import { hlParts, senderColor, fmtDay, download } from './util';
+import { isAudioFile, takeSharedFile, copyText, AUDIO_ACCEPT } from './share';
 
 type TypeFilter = 'all' | 'text' | 'audio' | 'media' | 'deleted';
 type Item = { kind: 'day'; date: string; at: number } | { kind: 'msg'; m: Message; rep: number; lastTime?: string; lastLine?: number };
@@ -20,23 +21,31 @@ export default function App() {
   const [lang, setLang] = useState<Lang>(defaultLang);
   const t = dicts[lang];
   const [chat, setChat] = useState<LoadedChat | null>(null);
+  const [audio, setAudio] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const open = useCallback(async (f: File) => {
-    setLoading(true); setError('');
-    try { releaseMedia(); setChat(await loadExport(f)); }
+    setError('');
+    if (isAudioFile(f)) { releaseMedia(); setChat(null); setAudio(f); return; }
+    setLoading(true);
+    try { releaseMedia(); setAudio(null); setChat(await loadExport(f)); }
     catch (e) {
       const k = (e as Error).message;
       setError(k === 'no-txt' ? t.errNoTxt : k === 'no-messages' ? t.errNoMsg : t.errGeneric);
     } finally { setLoading(false); }
   }, [t]);
 
+  // Opened from the Android share sheet: pick up the voice message the service worker parked.
+  useEffect(() => { takeSharedFile().then(f => { if (f) open(f); }).catch(() => {}); }, []); // eslint-disable-line
+
   return (
     <div className="app">
       {chat
         ? <Workspace chat={chat} t={t} lang={lang} setLang={setLang} onClose={() => { releaseMedia(); setChat(null); }} />
-        : <Landing t={t} lang={lang} setLang={setLang} onFile={open} loading={loading} error={error} />}
+        : audio
+          ? <SingleAudio file={audio} t={t} lang={lang} setLang={setLang} onClose={() => setAudio(null)} />
+          : <Landing t={t} lang={lang} setLang={setLang} onFile={open} loading={loading} error={error} />}
     </div>
   );
 }
@@ -73,13 +82,16 @@ function Landing({ t, lang, setLang, onFile, loading, error }: { t: Dict; lang: 
           <p className="drop-main">{t.drop}</p>
           <p>{t.dropOr} <button className="btn primary" onClick={() => input.current?.click()}>{t.choose}</button></p>
           <p className="muted">{t.dropHint}</p>
+          <p className="muted">{t.dropAudio}</p>
         </>}
-        <input ref={input} type="file" accept=".zip,.txt" hidden onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
+        <input ref={input} type="file" accept={'.zip,.txt,' + AUDIO_ACCEPT} hidden onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <section className="how">
         <h2>{t.howTitle}</h2>
         <ol><li>{t.howAndroid}</li><li>{t.howIos}</li><li>{t.howSave}</li></ol>
+        <h2>{t.howAudioTitle}</h2>
+        <ol><li>{t.howAudioAndroid}</li><li>{t.howAudioOther}</li></ol>
       </section>
       <footer className="foot"><span>{t.footer}</span>{REPO && <> <a href={REPO} rel="noopener">GitHub</a></>}</footer>
     </main>
@@ -112,6 +124,7 @@ function Workspace({ chat, t, lang, setLang, onClose }: { chat: LoadedChat; t: D
     (id, tr) => setTranscripts(prev => { const n = new Map(prev); n.set(id, { ...prev.get(id), ...tr }); return n; }),
     s => setStatus({ ...s }),
   ), []);
+  useEffect(() => () => transcriber.dispose(), [transcriber]);
 
   useEffect(() => {
     const h = (e: BeforeUnloadEvent) => { if (transcripts.size) { e.preventDefault(); e.returnValue = t.leaveWarn; } };
@@ -171,7 +184,6 @@ function Workspace({ chat, t, lang, setLang, onClose }: { chat: LoadedChat; t: D
   const counts = useMemo(() => { const c = new Map<string, number>(); msgs.forEach(m => m.sender && c.set(m.sender, (c.get(m.sender) || 0) + 1)); return c; }, [msgs]);
   const anyFilter = people.size || type !== 'all' || from || to;
   const rangeSet = range.a != null || range.b != null;
-  const dlPct = status.downloading && status.downloading.total ? Math.round((100 * status.downloading.loaded) / status.downloading.total) : null;
 
   const firstDate = msgs[0]?.date, lastDate = msgs[msgs.length - 1]?.date;
 
@@ -211,20 +223,7 @@ function Workspace({ chat, t, lang, setLang, onClose }: { chat: LoadedChat; t: D
             <label>{t.to}<input type="date" value={to} min={firstDate} max={lastDate} onChange={e => setTo(e.target.value)} /></label>
           </section>
           {anyFilter ? <button className="btn ghost" onClick={() => { setPeople(new Set()); setType('all'); setFrom(''); setTo(''); }}>{t.clearFilters}</button> : null}
-          <section>
-            <h3>{t.model}</h3>
-            <select value={model} onChange={e => setModel(e.target.value)}>
-              {MODELS.map(m => <option key={m.id} value={m.id}>{t.models[m.key]} ({m.size})</option>)}
-            </select>
-            <h3>{t.language}</h3>
-            <select value={audioLang} onChange={e => setAudioLang(e.target.value)}>
-              <option value="">{t.langAuto}</option>
-              <option value="portuguese">Português</option><option value="english">English</option><option value="spanish">Español</option>
-            </select>
-            <p className="muted small">
-              {dlPct != null ? t.downloading(dlPct) : status.ready ? t.modelReady(status.ready.device) : t.modelNote}
-            </p>
-          </section>
+          <ModelSettings t={t} model={model} setModel={setModel} audioLang={audioLang} setAudioLang={setAudioLang} status={status} />
         </aside>
 
         <main className="main">
@@ -321,7 +320,7 @@ function Row({ it, chat, t, term, current, highlight, inRange, isStart, isEnd, o
   );
 }
 
-function AudioBody({ src, bytes, t, tr, term, onTranscribe, onUpdate }: { src: string; bytes: Uint8Array; t: Dict; tr?: Transcript; term: string; onTranscribe: () => void; onUpdate: (p: Partial<Transcript>) => void }) {
+function AudioBody({ src, bytes, t, tr, term, onTranscribe, onUpdate, big }: { src: string; bytes: Uint8Array; t: Dict; tr?: Transcript; term: string; onTranscribe: () => void; onUpdate: (p: Partial<Transcript>) => void; big?: boolean }) {
   const [s, setS] = useState(src);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -331,12 +330,13 @@ function AudioBody({ src, bytes, t, tr, term, onTranscribe, onUpdate }: { src: s
   return (
     <div className="audio">
       <audio controls preload="metadata" src={s} onError={s === src ? fallback : undefined} />
-      {!tr && <button className="btn small" onClick={onTranscribe}>{t.transcribe}</button>}
+      {!tr && <button className={big ? 'btn primary' : 'btn small'} onClick={onTranscribe}>{t.transcribe}</button>}
       {busy && <p className="muted small working">{tr!.status === 'queued' ? t.queued : tr!.status === 'decoding' ? t.decoding : t.transcribing}</p>}
       {tr?.status === 'error' && <p className="error small">{t.errGeneric} <button className="btn small" onClick={onTranscribe}>{t.retry}</button></p>}
       {tr?.status === 'done' && !editing && <div className="transcript">
         <p>“<Hl text={tr.text || ''} term={term} />”</p>
         <p className="small muted">{tr.reviewed ? '✓ ' + t.reviewed : t.auto}
+          {' '}<CopyButton text={tr.text || ''} t={t} big={big} />
           {' '}<button className="link" onClick={() => { setDraft(tr.text || ''); setEditing(true); }}>{t.edit}</button>
           {!tr.reviewed && <> {' '}<button className="link" onClick={() => onUpdate({ reviewed: true })}>{t.confirm}</button></>}</p>
       </div>}
@@ -346,6 +346,95 @@ function AudioBody({ src, bytes, t, tr, term, onTranscribe, onUpdate }: { src: s
           <button className="btn small ghost" onClick={() => setEditing(false)}>{t.cancel}</button></div>
       </div>}
     </div>
+  );
+}
+
+function CopyButton({ text, t, big }: { text: string; t: Dict; big?: boolean }) {
+  const [state, setState] = useState<'idle' | 'ok' | 'fail'>('idle');
+  useEffect(() => {
+    if (state === 'idle') return;
+    const id = setTimeout(() => setState('idle'), 2000);
+    return () => clearTimeout(id);
+  }, [state]);
+  return (
+    <button className={'btn small copy' + (big ? ' primary' : '')} disabled={!text} aria-live="polite"
+      onClick={async () => setState((await copyText(text)) ? 'ok' : 'fail')}>
+      {state === 'ok' ? '✓ ' + t.copied : state === 'fail' ? t.copyFailed : t.copy}
+    </button>
+  );
+}
+
+function ModelSettings({ t, model, setModel, audioLang, setAudioLang, status }: {
+  t: Dict; model: string; setModel: (m: string) => void; audioLang: string; setAudioLang: (l: string) => void; status: Transcriber['status'];
+}) {
+  const dlPct = status.downloading && status.downloading.total ? Math.round((100 * status.downloading.loaded) / status.downloading.total) : null;
+  return (
+    <section className="settings">
+      <label><h3>{t.model}</h3>
+        <select value={model} onChange={e => setModel(e.target.value)}>
+          {MODELS.map(m => <option key={m.id} value={m.id}>{t.models[m.key]} ({m.size})</option>)}
+        </select>
+      </label>
+      <label><h3>{t.language}</h3>
+        <select value={audioLang} onChange={e => setAudioLang(e.target.value)}>
+          <option value="">{t.langAuto}</option>
+          <option value="portuguese">Português</option><option value="english">English</option><option value="spanish">Español</option>
+        </select>
+      </label>
+      <p className="muted small" aria-live="polite">
+        {dlPct != null ? t.downloading(dlPct) : status.ready ? t.modelReady(status.ready.device) : t.modelNote}
+      </p>
+    </section>
+  );
+}
+
+/* ----------------------------------------------------------- Single audio */
+
+function SingleAudio({ file, t, lang, setLang, onClose }: { file: File; t: Dict; lang: Lang; setLang: (l: Lang) => void; onClose: () => void }) {
+  const [bytes, setBytes] = useState<Uint8Array | null>(null);
+  const [tr, setTr] = useState<Transcript | undefined>();
+  const [model, setModel] = useState<string>(MODELS[1].id);
+  const [audioLang, setAudioLang] = useState<string>(lang === 'pt' ? 'portuguese' : '');
+  const [status, setStatus] = useState<Transcriber['status']>({});
+  const url = useMemo(() => URL.createObjectURL(file), [file]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  useEffect(() => {
+    let live = true;
+    setBytes(null); setTr(undefined);
+    file.arrayBuffer().then(b => { if (live) setBytes(new Uint8Array(b)); });
+    return () => { live = false; };
+  }, [file]);
+
+  const transcriber = useMemo(() => new Transcriber(
+    (_id, x) => setTr(prev => ({ ...prev, ...x })),
+    s => setStatus({ ...s }),
+  ), []);
+  useEffect(() => () => transcriber.dispose(), [transcriber]);
+
+  const size = file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1024 / 1024).toFixed(1)} MB`;
+  return (
+    <main className="landing single">
+      <header className="landing-top">
+        <button className="link plain" onClick={onClose} title={t.openOther}><Wordmark /></button>
+        <LangSwitch lang={lang} setLang={setLang} />
+      </header>
+      <h1>{t.singleTitle}</h1>
+      <p className="privacy">{t.singlePrivacy}</p>
+      <div className="card">
+        <p className="fname"><b>{file.name}</b> <span className="muted small">{size}</span></p>
+        {bytes
+          ? <AudioBody src={url} bytes={bytes} t={t} tr={tr} term="" big
+              onTranscribe={() => transcriber.transcribe(0, bytes, model, audioLang || null)}
+              onUpdate={p => setTr(prev => ({ ...prev!, ...p }))} />
+          : <p className="muted">{t.reading}</p>}
+        {!tr && <ModelSettings t={t} model={model} setModel={setModel} audioLang={audioLang} setAudioLang={setAudioLang} status={status} />}
+        {tr && tr.status !== 'done' && <p className="muted small" aria-live="polite">
+          {status.downloading && status.downloading.total ? t.downloading(Math.round((100 * status.downloading.loaded) / status.downloading.total)) : ''}
+        </p>}
+      </div>
+      {tr?.status === 'done' && <p className="muted small">{t.singleCheck}</p>}
+      <p><button className="btn" onClick={onClose}>{t.singleAnother}</button></p>
+    </main>
   );
 }
 

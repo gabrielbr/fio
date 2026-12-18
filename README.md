@@ -12,6 +12,7 @@ Everything runs in the browser. The chat, the audio and the images are never upl
 - **Shows the timeline.** Messages are grouped by day and every message shows its line number in the original `.txt`. Repeated spam can be grouped ("repeated 104×").
 - **Search and filters.** Search ignores accents and covers text, names, file names and transcripts. You can step through matches or show matches only, and filter by person, type (text, audio, images and video, deleted) and date range. You can also highlight one person.
 - **Transcribes on request.** Whisper runs locally with [transformers.js](https://github.com/huggingface/transformers.js). It uses WebGPU when the computer has a GPU and WebAssembly otherwise. You can transcribe one voice message or every one in a selection. A person can correct a transcript or mark it as reviewed, and the report says which transcripts were checked.
+- **Transcribes a single voice message.** Drop or pick one audio file (`.opus`, `.m4a`, `.mp3`…) instead of a chat export to transcribe just that. On Android, install Fio from Chrome (⋮ › Add to Home screen) and it appears in WhatsApp's share sheet: long-press a voice message › Share › Fio. Every transcript has a **Copy** button.
 - **Exports an evidence package.** Mark a range with ⟦ and ⟧ and export a folder containing:
   - `1 - ABRIR ESTE ARQUIVO - Relatorio.html`: one self-contained file with every message in the range, embedded media, transcripts, search and filters. It works offline in any browser.
   - `2 - LEIA-ME.txt`: how to open it, in plain language.
@@ -48,6 +49,8 @@ npm run build    # static site in dist/
 | `src/report.ts` | Builds the self-contained HTML report |
 | `src/exportPackage.ts` | Builds the zipped folder with originals and SHA-256 checksums |
 | `src/App.tsx` | Interface |
+| `src/share.ts` | Single-audio mode: file detection, share-sheet pickup, clipboard |
+| `public/sw.js`, `public/manifest.webmanifest` | Installable app and Android share target (no offline cache) |
 | `src/i18n.ts` | Portuguese and English strings |
 
 ## Contributing
@@ -75,6 +78,8 @@ Tudo roda no navegador. A conversa, os áudios e as imagens não são enviados p
 3. Busque, filtre e use ⟦ e ⟧ para marcar o trecho.
 4. Clique em **Transcrever** em um áudio, ou transcreva todos os áudios do trecho. Ouça cada um e corrija se precisar.
 5. **Exportar pacote** gera uma pasta pronta para pen drive. É só abrir `1 - ABRIR ESTE ARQUIVO - Relatorio.html`.
+
+**Só um áudio:** solte ou escolha um único arquivo de áudio (`.opus`, `.m4a`, `.mp3`…) para transcrever só ele. No Android, instale o Fio pelo Chrome (⋮ › Adicionar à tela inicial) e ele aparece no menu Compartilhar do WhatsApp: toque e segure o áudio › Compartilhar › Fio. Toda transcrição tem o botão **Copiar**.
 
 **Cuidados**
 
