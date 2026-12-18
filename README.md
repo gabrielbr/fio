@@ -36,7 +36,7 @@ npm test         # parser tests
 npm run build    # static site in dist/
 ```
 
-`dist/` is a static site. Host it anywhere: GitHub Pages (a workflow is included in `.github/workflows/pages.yml`), Netlify, Vercel or a school intranet. It needs to be served over `http(s)://` because browsers block web workers on `file://`. The exported report is the exception: it opens straight from disk.
+`dist/` is a static site. Host it anywhere: any static host, GitHub Pages, Netlify, Vercel or a school intranet. `public/.htaccess` sets the right MIME types and caching on Apache hosts. `.github/workflows/ci.yml` runs the tests and the build on every push and pull request. It needs to be served over `http(s)://` because browsers block web workers on `file://`. The exported report is the exception: it opens straight from disk.
 
 ## How it's built
 
