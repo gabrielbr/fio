@@ -46,6 +46,14 @@ export class Transcriber {
     return this.worker;
   }
 
+  /** Stops the worker and frees the model. A later transcribe() starts a fresh worker. */
+  dispose() {
+    this.worker?.terminate();
+    this.worker = null;
+    this.pending.clear();
+    this.dl.clear();
+  }
+
   async transcribe(id: number, bytes: Uint8Array, model: string, language: string | null) {
     if (this.pending.has(id)) return;
     this.pending.set(id, model);
